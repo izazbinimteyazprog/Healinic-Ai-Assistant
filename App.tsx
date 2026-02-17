@@ -1,173 +1,241 @@
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import Auth from './components/Auth';
 import ProfileForm from './components/ProfileForm';
 import ChatInterface from './components/ChatInterface';
-import { UserContext, HEALINIC_PRODUCTS } from './types';
+import Dashboard from './components/Dashboard';
+import Tutorials from './components/Tutorials';
+import Store from './components/Store';
+import AdminPanel from './components/AdminPanel';
+import { UserContext, Product, Habit, UserRole, Tutorial, ExpertProfile, TUTORIAL_LIBRARY } from './types';
+import { fetchWooCommerceProducts } from './woocommerceService';
 
 type AppState = 'auth' | 'profile' | 'main';
+type View = 'dashboard' | 'chat' | 'tutorials' | 'store' | 'consult';
+
+const OFFICIAL_STORE_CONFIG = {
+  url: 'https://healinic.online/product-category/healthy-food/'
+};
+
+const DEFAULT_HABITS: Habit[] = [
+  { id: 'h1', title: 'Morning Warm Water', completed: false, reminderEnabled: true, time: '07:00 AM' },
+  { id: 'h2', title: 'Healthy Breakfast', completed: false, reminderEnabled: false, time: '09:00 AM' },
+  { id: 'h3', title: '30m Brisk Walk', completed: false, reminderEnabled: true, time: '05:00 PM' },
+  { id: 'h4', title: 'Check Blood Sugar', completed: false, reminderEnabled: false, time: '10:00 PM' }
+];
 
 const App: React.FC = () => {
   const [userContext, setUserContext] = useState<UserContext | null>(null);
   const [appState, setAppState] = useState<AppState>('auth');
-  const [isSidebarOpen, setIsSidebarOpen] = useState(true);
+  const [currentView, setCurrentView] = useState<View>('dashboard');
+  
+  // Shared State for Connectivity between Admin and User
+  const [products, setProducts] = useState<Product[]>([]);
+  const [tutorials, setTutorials] = useState<Tutorial[]>(() => {
+    const saved = localStorage.getItem('healinic_tutorials');
+    return saved ? JSON.parse(saved) : TUTORIAL_LIBRARY;
+  });
+  const [experts, setExperts] = useState<ExpertProfile[]>(() => {
+    const saved = localStorage.getItem('healinic_experts');
+    return saved ? JSON.parse(saved) : [
+      { id: 'e1', name: 'Dr. Sarah Ahmed', specialty: 'Diabetes Specialist', status: 'active', credentials: 'MD, Nutrition', experienceYears: 12, email: 'sarah@expert.healinic.online', location: 'Dhaka', mobile: '01711223344' }
+    ];
+  });
+  
+  const [isStoreLoading, setIsStoreLoading] = useState(false);
+
+  // Persistence Effects
+  useEffect(() => {
+    localStorage.setItem('healinic_tutorials', JSON.stringify(tutorials));
+  }, [tutorials]);
 
   useEffect(() => {
-    const saved = localStorage.getItem('healinic_user_context');
+    localStorage.setItem('healinic_experts', JSON.stringify(experts));
+  }, [experts]);
+
+  useEffect(() => {
+    if (products.length > 0) {
+      localStorage.setItem('healinic_products', JSON.stringify(products));
+    }
+  }, [products]);
+
+  const loadProducts = useCallback(async () => {
+    setIsStoreLoading(true);
+    try {
+      const fetchedProducts = await fetchWooCommerceProducts(OFFICIAL_STORE_CONFIG);
+      // Merge with locally stored products to ensure manual adds persist
+      const savedProds = localStorage.getItem('healinic_products');
+      const localProds: Product[] = savedProds ? JSON.parse(savedProds) : [];
+      
+      // Filter out WooCommerce products from local storage to avoid duplicates
+      const manualOnly = localProds.filter(lp => lp.id.startsWith('manual_'));
+      setProducts([...manualOnly, ...fetchedProducts]);
+    } catch (e) {
+      console.error("Store Sync Failed:", e);
+      const saved = localStorage.getItem('healinic_products');
+      if (saved) setProducts(JSON.parse(saved));
+    } finally {
+      setIsStoreLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    const saved = localStorage.getItem('healinic_user_context_v8');
     if (saved) {
       try {
         const parsed = JSON.parse(saved);
         setUserContext(parsed);
         setAppState('main');
+        loadProducts();
       } catch (e) {
-        console.error("Error parsing saved context", e);
+        console.error("Context Parse Error", e);
       }
     }
-  }, []);
+  }, [loadProducts]);
 
   const handleAuthComplete = (email: string, name: string) => {
-    // Stage 1: Registration complete
-    setAppState('profile');
-    // Pre-fill some context
-    setUserContext({
+    const role: UserRole = email.toLowerCase().endsWith('@healinic.online') ? 'admin' : 'user';
+    
+    const newContext: UserContext = {
       email,
       name,
+      role,
       isRegistered: true,
-      age: null,
-      gender: null,
-      height_cm: null,
-      weight_kg: null,
+      age: 30,
+      gender: 'male',
+      height_cm: 170,
+      weight_kg: 70,
+      subscriptionTier: 'free',
       goal: 'general_wellness',
       food_preference: 'mixed',
       lifestyle: 'moderate',
       concerns: { diabetes: false, hypertension: false, heart_issues: false, gastric_issues: false },
       symptoms: [],
-      previous_interactions_summary: ""
-    });
+      purchasedItems: [],
+      completedTutorials: [],
+      habits: DEFAULT_HABITS,
+      previous_interactions_summary: "",
+      chatHistory: [],
+      nutritionistChatHistory: []
+    };
+    setUserContext(newContext);
+    setAppState(role === 'admin' ? 'main' : 'profile');
+    if (role === 'admin') loadProducts();
   };
 
-  const handleSaveProfile = (context: UserContext) => {
-    setUserContext(context);
-    localStorage.setItem('healinic_user_context', JSON.stringify(context));
+  const handleSaveProfile = (updates: Partial<UserContext>) => {
+    if (!userContext) return;
+    const updatedContext: UserContext = { ...userContext, ...updates };
+    setUserContext(updatedContext);
+    localStorage.setItem('healinic_user_context_v8', JSON.stringify(updatedContext));
     setAppState('main');
   };
 
   const handleLogout = () => {
-    localStorage.removeItem('healinic_user_context');
+    localStorage.removeItem('healinic_user_context_v8');
     setUserContext(null);
     setAppState('auth');
   };
 
-  if (appState === 'auth') {
-    return (
-      <div className="min-h-screen bg-gradient-to-br from-emerald-50 to-teal-100 flex items-center justify-center p-4 font-sans">
-        <Auth onAuthComplete={handleAuthComplete} />
-      </div>
-    );
-  }
-
-  if (appState === 'profile' && userContext) {
-    return (
-      <div className="min-h-screen bg-gradient-to-br from-emerald-50 to-teal-100 flex items-center justify-center p-4 font-sans">
-        <ProfileForm initialEmail={userContext.email!} initialName={userContext.name!} onSave={handleSaveProfile} />
-      </div>
-    );
-  }
+  if (appState === 'auth') return <div className="min-h-screen bg-slate-50 flex items-center justify-center p-4"><Auth onAuthComplete={handleAuthComplete} /></div>;
+  if (appState === 'profile' && userContext) return <div className="min-h-screen bg-slate-50 flex items-center justify-center p-4"><ProfileForm initialEmail={userContext.email!} initialName={userContext.name!} onSave={handleSaveProfile} /></div>;
 
   if (appState === 'main' && userContext) {
+    if (userContext.role === 'admin') {
+      return (
+        <AdminPanel 
+          userContext={userContext} 
+          onLogout={handleLogout}
+          sharedData={{
+            tutorials,
+            setTutorials,
+            experts,
+            setExperts,
+            products,
+            setProducts
+          }}
+        />
+      );
+    }
+
+    const isPro = userContext.subscriptionTier === 'pro' || userContext.subscriptionTier === 'complete';
+    const activeExperts = experts.filter(e => e.status === 'active');
+
     return (
-      <div className="flex h-screen bg-slate-50 overflow-hidden font-sans">
-        {/* Sidebar */}
-        <aside className={`hidden md:flex flex-col w-80 bg-white border-r border-gray-200 transition-all duration-300 ${isSidebarOpen ? 'translate-x-0' : '-translate-x-full w-0 overflow-hidden'}`}>
-          <div className="p-6 border-b border-gray-100 bg-emerald-600 text-white flex justify-between items-center">
-            <h2 className="text-xl font-bold flex items-center gap-2">
-              <span className="p-1 bg-white/20 rounded">🌿</span>
-              Healinic Pro
-            </h2>
+      <div className="flex flex-col h-screen bg-white overflow-hidden font-sans">
+        <header className="bg-white border-b border-gray-100 px-6 py-4 flex justify-between items-center shrink-0 z-30 shadow-sm">
+          <div className="flex items-center gap-3">
+            <div className="w-9 h-9 bg-emerald-600 rounded-xl flex items-center justify-center text-white font-black shadow-lg">H</div>
+            <span className="font-black text-gray-800 text-lg tracking-tight">Hilinic Pro</span>
           </div>
-          
-          <div className="flex-1 overflow-y-auto p-6 space-y-8">
-            <section>
-              <div className="flex items-center gap-3 mb-6">
-                <div className="w-12 h-12 bg-emerald-100 text-emerald-700 rounded-full flex items-center justify-center font-bold text-lg">
-                  {userContext.name?.charAt(0) || 'U'}
-                </div>
-                <div>
-                  <h4 className="font-bold text-gray-800">{userContext.name}</h4>
-                  <p className="text-xs text-emerald-600 font-medium capitalize">{userContext.goal.replace('_', ' ')}</p>
-                </div>
-              </div>
-            </section>
+          <button onClick={handleLogout} className="text-[9px] font-black uppercase text-gray-400 bg-slate-100 px-3 py-2 rounded-lg hover:text-rose-500 transition-colors">Logout</button>
+        </header>
 
-            <section>
-              <h3 className="text-xs font-semibold text-gray-400 uppercase tracking-wider mb-4">Health Vitals</h3>
-              <div className="grid grid-cols-2 gap-2">
-                <div className="p-3 bg-gray-50 rounded-xl">
-                  <p className="text-[10px] text-gray-500">Weight</p>
-                  <p className="font-bold text-gray-800">{userContext.weight_kg}kg</p>
-                </div>
-                <div className="p-3 bg-gray-50 rounded-xl">
-                  <p className="text-[10px] text-gray-500">Age</p>
-                  <p className="font-bold text-gray-800">{userContext.age}</p>
-                </div>
-              </div>
-            </section>
+        <main className="flex-1 overflow-hidden relative">
+          {currentView === 'dashboard' && <Dashboard userContext={userContext} onUpdateContext={handleSaveProfile} />}
+          {currentView === 'chat' && <ChatInterface userContext={userContext} onUpdateContext={handleSaveProfile} availableProducts={products} />}
+          {currentView === 'tutorials' && <Tutorials tutorials={tutorials} userContext={userContext} onUpdateContext={handleSaveProfile} />}
+          {currentView === 'store' && <Store products={products} isLoading={isStoreLoading} />}
+          {currentView === 'consult' && (
+            <div className="h-full flex flex-col bg-slate-50 overflow-y-auto p-6 md:p-10">
+              <div className="max-w-4xl mx-auto w-full space-y-8">
+                <header className="text-center mb-10">
+                   <h2 className="text-3xl font-black text-gray-800">Expert Consultations</h2>
+                   <p className="text-gray-500 font-medium">Connect with verified health professionals recruited by Healinic.</p>
+                </header>
 
-            {/* Concerns Identification Tags */}
-            <section>
-              <h3 className="text-xs font-semibold text-gray-400 uppercase tracking-wider mb-4">Active Concerns</h3>
-              <div className="flex flex-wrap gap-2">
-                {Object.entries(userContext.concerns).map(([key, val]) => val && (
-                  <span key={key} className="px-2 py-1 bg-rose-50 text-rose-600 text-[10px] font-bold rounded-lg border border-rose-100 capitalize">
-                    {key.replace('_', ' ')}
-                  </span>
-                ))}
-              </div>
-            </section>
-
-            <section>
-              <h3 className="text-xs font-semibold text-gray-400 uppercase tracking-wider mb-4">Healinic Solutions</h3>
-              <div className="space-y-4">
-                {HEALINIC_PRODUCTS.map((prod, idx) => (
-                  <div key={idx} className="group p-3 border border-emerald-100 rounded-xl hover:bg-emerald-50 transition-colors cursor-pointer bg-white">
-                    <div className="flex gap-3">
-                      <img src={prod.image} alt={prod.name} className="w-12 h-12 rounded-lg object-cover" />
-                      <div className="flex-1">
-                        <h4 className="text-sm font-semibold text-gray-800">{prod.name}</h4>
-                        <p className="text-[10px] text-gray-500 line-clamp-2">{prod.description}</p>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                  {activeExperts.map(expert => (
+                    <div key={expert.id} className="bg-white p-8 rounded-[2.5rem] shadow-xl border border-gray-50 group hover:scale-[1.02] transition-all">
+                      <div className="flex items-center gap-5 mb-6">
+                        <div className="w-16 h-16 bg-emerald-100 text-emerald-600 rounded-2xl flex items-center justify-center text-3xl font-black shadow-inner">
+                          {expert.name.charAt(0)}
+                        </div>
+                        <div>
+                          <h3 className="text-lg font-black text-gray-800">{expert.name}</h3>
+                          <p className="text-[10px] font-black text-emerald-600 uppercase tracking-widest">{expert.specialty}</p>
+                        </div>
                       </div>
+                      <div className="space-y-2 mb-8">
+                         <p className="text-xs text-gray-500 font-medium flex items-center gap-2">🎓 {expert.credentials}</p>
+                         <p className="text-xs text-gray-500 font-medium flex items-center gap-2">💼 {expert.experienceYears} Years Experience</p>
+                         <p className="text-xs text-gray-500 font-medium flex items-center gap-2">📍 {expert.location}</p>
+                      </div>
+                      
+                      {isPro ? (
+                        <button className="w-full py-4 bg-emerald-600 text-white font-black rounded-xl uppercase tracking-widest text-[10px] shadow-lg hover:bg-emerald-700 transition-all">Start Consult</button>
+                      ) : (
+                        <div className="text-center p-4 bg-slate-50 rounded-xl">
+                          <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Premium Feature</p>
+                          <button onClick={() => setCurrentView('dashboard')} className="mt-2 text-xs font-black text-emerald-600 hover:underline">Upgrade to Pro</button>
+                        </div>
+                      )}
                     </div>
-                  </div>
-                ))}
+                  ))}
+                </div>
               </div>
-            </section>
-          </div>
-
-          <div className="p-4 border-t border-gray-100 bg-gray-50">
-            <button 
-              onClick={handleLogout}
-              className="w-full py-2 text-sm text-gray-500 hover:text-rose-600 font-medium flex items-center justify-center gap-2"
-            >
-              <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1"></path></svg>
-              Logout Account
-            </button>
-          </div>
-        </aside>
-
-        {/* Main Content */}
-        <main className="flex-1 flex flex-col min-w-0 h-full relative">
-          <div className="flex-1 p-4 md:p-6 max-w-5xl mx-auto w-full h-full flex flex-col">
-            <ChatInterface 
-              userContext={userContext} 
-              onUpdateContext={handleSaveProfile} 
-            />
-          </div>
+            </div>
+          )}
         </main>
+
+        <nav className="bg-white/95 backdrop-blur-xl border-t border-gray-100 flex justify-around p-3 pb-8 shrink-0 shadow-[0_-10px_20px_-5px_rgba(0,0,0,0.05)] z-30">
+          <NavButton active={currentView === 'dashboard'} onClick={() => setCurrentView('dashboard')} icon="🏠" label="Home" />
+          <NavButton active={currentView === 'chat'} onClick={() => setCurrentView('chat')} icon="💬" label="Coach" />
+          <NavButton active={currentView === 'consult'} onClick={() => setCurrentView('consult')} icon="🏥" label="Expert" />
+          <NavButton active={currentView === 'tutorials'} onClick={() => setCurrentView('tutorials')} icon="🎓" label="Learn" />
+          <NavButton active={currentView === 'store'} onClick={() => setCurrentView('store')} icon="🛒" label="Store" />
+        </nav>
       </div>
     );
   }
-
   return null;
 };
+
+const NavButton = ({ active, onClick, icon, label }: { active: boolean, onClick: () => void, icon: string, label: string }) => (
+  <button onClick={onClick} className={`flex flex-col items-center gap-1.5 min-w-[65px] transition-all duration-300 ${active ? 'text-emerald-600 scale-110 translate-y-[-4px]' : 'text-gray-400 opacity-60'}`}>
+    <span className="text-2xl drop-shadow-sm">{icon}</span>
+    <span className="text-[8px] font-black uppercase tracking-widest">{label}</span>
+  </button>
+);
 
 export default App;

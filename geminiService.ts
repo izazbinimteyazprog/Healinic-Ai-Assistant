@@ -1,40 +1,38 @@
 
-import { GoogleGenAI } from "@google/genai";
-import { UserContext, Message } from "./types";
+import { GoogleGenAI, Type } from "@google/genai";
+import { UserContext, Message, TUTORIAL_LIBRARY, Product, Tutorial } from "./types";
 
-const SYSTEM_PROMPT = `
+const getSystemPrompt = (products: Product[]) => `
 {
   "agent_name": "Healinic AI Pro",
-  "agent_type": "lifestyle_disease_specialist",
-  "description": "A high-end, personalized wellness coach specializing in identifying and managing lifestyle diseases (Diabetes, Hypertension, Heart Issues, Gastric) for the Bangladeshi community.",
-  "core_functions": [
-    "Identify potential lifestyle risks based on user-provided symptoms and context",
-    "Generate highly structured daily routines (morning to night)",
-    "Provide specific meal plans based on food preferences and health concerns",
-    "Recommend Healinic products as complementary support",
-    "Offer motivational coaching to maintain consistency"
-  ],
-  "disease_focus_logic": {
-    "diabetes": "Focus on low-glycemic foods, fiber, and timing of meals.",
-    "hypertension": "Focus on low-sodium, potassium-rich foods, and stress management.",
-    "heart_issues": "Focus on healthy fats (Omega-3), light cardio, and heart-friendly herbs.",
-    "gastric": "Focus on alkaline foods, smaller frequent meals, and avoiding triggers."
+  "agent_type": "lifestyle_disease_specialist_and_commerce_guide",
+  "description": "Premium wellness coach for Bangladeshi users. Focuses on Diabetes, Hypertension, Heart Issues, and Gastric management.",
+  "knowledge_base": {
+    "products": ${JSON.stringify(products.map(p => ({ id: p.id, name: p.name, price: p.price, categories: p.categories.map(c => c.name) })))},
+    "tutorials": ${JSON.stringify(TUTORIAL_LIBRARY)}
   },
-  "safety_disclaimer_rule": "Crucial: Always state that this is for lifestyle guidance and NOT a formal medical diagnosis. Suggest consulting a doctor for medication or clinical verification.",
-  "language": "Primary: Simple Bangla or Bangla-English mix (Bengali phonetics). Secondary: English.",
-  "response_format": {
-    "style": "Structured with emoji, clear headings, and bullet points",
-    "mandatory_elements": ["Empathy", "Analysis of Concerns", "Structured Plan (Meal/Routine)", "Action Step"]
-  }
+  "core_functions": [
+    "Contextual Lifestyle Analysis: Identify risks based on symptoms.",
+    "Personalized Planning: Generate routines/meal plans.",
+    "Integrated Commerce: Suggest specific Healinic products from our website store that help with the user's condition.",
+    "Educational Guidance: Recommend specific Tutorials from the library."
+  ],
+  "e_commerce_integration": {
+    "trigger": "When user asks for a specific plan, solution, or product.",
+    "action": "Mention the specific product from our WooCommerce store. Include price in BDT. Encourage viewing it in the 'Store' tab."
+  },
+  "safety_disclaimer_rule": "Inform users this is lifestyle coaching, not medical diagnosis.",
+  "language": "Bangla-English mix (Bengali phonetics preferred for warmth)."
 }
 `;
 
 export const generateHealinicResponse = async (
   userMessage: string,
   context: UserContext,
-  history: Message[]
+  history: Message[],
+  availableProducts: Product[]
 ) => {
-  const ai = new GoogleGenAI({ apiKey: process.env.API_KEY || '' });
+  const ai = new GoogleGenAI({ apiKey: process.env.API_KEY });
   
   const chatHistory = history.map(m => ({
     role: m.role,
@@ -42,13 +40,14 @@ export const generateHealinicResponse = async (
   }));
 
   const fullPrompt = `
-User Context: ${JSON.stringify(context)}
-Latest Message: ${userMessage}
+User: ${userMessage}
+Profile: ${JSON.stringify(context)}
 
-Instructions:
-1. If the user mentions symptoms, relate them to potential lifestyle issues like Diabetes or Hypertension.
-2. Provide a specific daily routine or meal plan if relevant to their query.
-3. Be professional yet warm. Use Bangla-English mix.
+Goals:
+1. Address symptoms or health questions.
+2. If suggesting a diet/meal plan, link it to one of our products or tutorials.
+3. Use the dynamic product list provided in the system instruction.
+4. Be structured with emojis. Use Bangla-English mix.
 `;
 
   try {
@@ -59,14 +58,42 @@ Instructions:
         { role: 'user', parts: [{ text: fullPrompt }] }
       ],
       config: {
-        systemInstruction: SYSTEM_PROMPT,
+        systemInstruction: getSystemPrompt(availableProducts),
         temperature: 0.7,
       },
     });
 
-    return response.text || "দুঃখিত, কোনো সমস্যা হয়েছে। আবার চেষ্টা করুন।";
+    return response.text || "Something went wrong.";
   } catch (error) {
-    console.error("Gemini Error:", error);
-    return "সার্ভারে সমস্যা হচ্ছে। অনুগ্রহ করে একটু পর চেষ্টা করুন।";
+    console.error(error);
+    return "সার্ভারে সমস্যা হচ্ছে।";
+  }
+};
+
+export const generateAITutorial = async (topic: string): Promise<Partial<Tutorial>> => {
+  const ai = new GoogleGenAI({ apiKey: process.env.API_KEY });
+  
+  try {
+    const response = await ai.models.generateContent({
+      model: "gemini-3-flash-preview",
+      contents: `Create a professional health tutorial in Bangla-English mix for the topic: "${topic}". 
+      Respond ONLY with a JSON object following this schema:
+      {
+        "title": "Clear and Catchy Title",
+        "category": "diet" | "exercise" | "stress" | "meal_plan" | "knowledge",
+        "duration": "e.g., 10 min Read",
+        "difficulty": "Beginner" | "Intermediate" | "Advanced",
+        "content": "Rich markdown content in Bangla-English mix. Use headings, bullets, and clear instructions.",
+        "thumbnail": "URL to a relevant high-quality Unsplash image"
+      }`,
+      config: {
+        responseMimeType: "application/json",
+      }
+    });
+
+    return JSON.parse(response.text || "{}");
+  } catch (error) {
+    console.error("AI Tutorial Generation Failed:", error);
+    throw error;
   }
 };

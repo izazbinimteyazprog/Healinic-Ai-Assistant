@@ -5,14 +5,13 @@ import { UserContext } from '../types';
 interface ProfileFormProps {
   initialEmail: string;
   initialName: string;
-  onSave: (context: UserContext) => void;
+  onSave: (updates: Partial<UserContext>) => void;
 }
 
 const ProfileForm: React.FC<ProfileFormProps> = ({ initialEmail, initialName, onSave }) => {
-  const [formData, setFormData] = useState<UserContext>({
+  const [formData, setFormData] = useState<Partial<UserContext>>({
     email: initialEmail,
     name: initialName,
-    isRegistered: true,
     age: 30,
     gender: 'male',
     height_cm: 170,
@@ -25,24 +24,30 @@ const ProfileForm: React.FC<ProfileFormProps> = ({ initialEmail, initialName, on
       hypertension: false,
       heart_issues: false,
       gastric_issues: false
-    },
-    symptoms: [],
-    previous_interactions_summary: ""
+    }
   });
 
-  const toggleConcern = (key: keyof UserContext['concerns']) => {
+  const toggleConcern = (key: keyof NonNullable<UserContext['concerns']>) => {
     setFormData(prev => ({
       ...prev,
       concerns: {
-        ...prev.concerns,
-        [key]: !prev.concerns[key]
+        ...(prev.concerns || {
+          diabetes: false,
+          hypertension: false,
+          heart_issues: false,
+          gastric_issues: false
+        }),
+        [key]: !prev.concerns?.[key]
       }
     }));
   };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    onSave(formData);
+    onSave({
+      ...formData,
+      isRegistered: true
+    });
   };
 
   return (
@@ -63,7 +68,7 @@ const ProfileForm: React.FC<ProfileFormProps> = ({ initialEmail, initialName, on
             </div>
             <div>
               <label className="block text-sm font-medium text-gray-700">Gender</label>
-              <select className="input-field mt-1" value={formData.gender || ''} onChange={e => setFormData({...formData, gender: e.target.value})}>
+              <select className="input-field mt-1" value={formData.gender || ''} onChange={e => setFormData({...formData, gender: e.target.value as any})}>
                 <option value="male">Male</option>
                 <option value="female">Female</option>
                 <option value="other">Other</option>
@@ -96,7 +101,7 @@ const ProfileForm: React.FC<ProfileFormProps> = ({ initialEmail, initialName, on
                 type="button"
                 onClick={() => toggleConcern(item.id as any)}
                 className={`p-3 text-left rounded-xl border-2 transition-all ${
-                  formData.concerns[item.id as keyof typeof formData.concerns]
+                  formData.concerns?.[item.id as keyof NonNullable<UserContext['concerns']>]
                     ? 'border-emerald-600 bg-emerald-50 text-emerald-800'
                     : 'border-gray-100 bg-white text-gray-600 hover:border-emerald-200'
                 }`}

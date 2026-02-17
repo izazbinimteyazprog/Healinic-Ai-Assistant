@@ -85,7 +85,7 @@ const Auth: React.FC<AuthProps> = ({ onAuthComplete }) => {
       </div>
 
       <div className="mt-8 pt-6 border-t border-gray-100 text-center">
-        <p className="text-xs text-gray-400 uppercase tracking-widest font-semibold">Premium Wellness Services</p>
+        <p className="text-[8px] text-slate-400 uppercase tracking-widest font-black">Admin? Use your @healinic.online email</p>
       </div>
     </div>
   );

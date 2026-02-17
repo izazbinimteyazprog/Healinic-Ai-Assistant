@@ -12,6 +12,25 @@
       font-family: 'Inter', 'Hind Siliguri', sans-serif;
       background-color: #f8fafc;
     }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+    
+    /* Custom Admin Utility Classes */
+    .admin-input {
+      background-color: #f8fafc;
+      border: 1px solid #e2e8f0;
+      padding: 0.875rem 1rem;
+      border-radius: 1rem;
+      font-size: 0.8125rem;
+      font-weight: 500;
+      outline: none;
+      transition: all 0.2s;
+    }
+    .admin-input:focus {
+      border-color: #10b981;
+      background-color: white;
+      box-shadow: 0 0 0 4px rgba(16, 185, 129, 0.1);
+    }
   </style>
 <script type="importmap">
 {
